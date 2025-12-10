@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Chat & Auth System</title>
+    <title>Online Email Page System</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         /* General Styling */
@@ -33,28 +33,23 @@
             box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); 
         }
         
-        /* Chat Screen Styling */
+        /* Chat/Email Screen Styling */
         .chat-container { 
             flex: 1; 
             display: flex; 
             flex-direction: column; 
         }
-        .message-area { 
+        /* Message Area is now the Inbox List */
+        #inbox-list { 
             flex: 1; 
             overflow-y: auto; 
-            padding: 15px; 
             background-color: #3e3831; 
+            padding: 0; /* Remove padding for list look */
         }
+        /* Styling for each email item in the Inbox */
         .message-item { 
-            background-color: #5a524a; 
-            padding: 8px; 
-            border-radius: 8px; 
-            margin-bottom: 5px; 
-        }
-        .sender-name { 
-            font-weight: bold; 
-            color: #e0d9d0; 
-            margin-right: 10px; 
+             /* Custom styling is applied via Tailwind classes in JS now, but keeping this for fallback */
+            border-bottom: 1px solid #4a423a;
         }
         .chat-header { 
             background-color: #5a524a; 
@@ -93,7 +88,7 @@
 <body>
 
     <header class="header-bg text-white shadow-md">
-        <h1 class="text-2xl font-bold">User Messaging System</h1>
+        <h1 class="text-2xl font-bold">📧 Online Email System</h1>
     </header>
 
     <main id="auth-screen" class="flex-1">
@@ -102,8 +97,8 @@
             <div id="auth-error" class="text-red-400 mb-3 hidden"></div>
             
             <form id="auth-form">
-                <input type="text" id="auth-username" placeholder="Choose a Username (for messaging)" class="input-style" required>
-                <input type="email" id="auth-email" placeholder="Email" class="input-style" required>
+                <input type="text" id="auth-username" placeholder="Choose a Username (Your Email Handle)" class="input-style" required>
+                <input type="email" id="auth-email" placeholder="Email (Login ID)" class="input-style" required>
                 <input type="password" id="auth-password" placeholder="Password" class="input-style" required>
                 
                 <button type="submit" id="auth-button" class="button-style primary-button w-full mb-3">Sign Up</button>
@@ -116,20 +111,24 @@
     <main id="chat-screen" class="chat-container hidden">
         <div class="chat-header">
             <span id="current-username" class="text-lg font-bold"></span>
-            <button id="signout-button" class="button-style bg-red-500 text-white text-sm">Sign Out</button>
+            <button id="signout-button" class="button-style bg-red-500 hover:bg-red-700 text-white text-sm">Sign Out</button>
         </div>
 
-        <div class="message-area" id="message-area">
-            <div class="text-center text-gray-400 mt-4">Messages will appear here once you send one.</div>
+        <div id="inbox-list" class="message-area"> 
+            <div class="text-center text-gray-400 mt-4">Your inbox is loading or is empty.</div>
         </div>
 
         <div class="p-3 bg-gray-700">
-            <form id="message-form" class="flex space-x-2">
-                <select id="recipient-select" class="input-style flex-none w-1/4" required>
-                    <option value="" disabled selected>Select Recipient</option>
-                    </select>
-                <input type="text" id="message-input" placeholder="Type your message..." class="input-style flex-grow m-0" required>
-                <button type="submit" class="button-style primary-button flex-none px-6">Send</button>
+            <form id="message-form" class="flex flex-col space-y-2">
+                <select id="recipient-select" class="input-style" required>
+                    <option value="" disabled selected>Select Recipient (User Handle)</option>
+                </select>
+                
+                <input type="text" id="subject-input" placeholder="Subject" class="input-style" required>
+                
+                <textarea id="message-input" rows="5" placeholder="Write your email body..." class="input-style m-0 resize-none" required></textarea>
+                
+                <button type="submit" class="button-style primary-button self-end px-6">Send Email</button>
             </form>
         </div>
     </main>
@@ -169,9 +168,14 @@
         const passwordInput = document.getElementById('auth-password');
         const currentUsernameDisplay = document.getElementById('current-username');
         const recipientSelect = document.getElementById('recipient-select');
-        const messageArea = document.getElementById('message-area');
+        
+        // Renamed from messageArea to inboxList
+        const inboxList = document.getElementById('inbox-list'); 
+
         const messageForm = document.getElementById('message-form');
         const messageInput = document.getElementById('message-input');
+        // NEW element for the subject line
+        const subjectInput = document.getElementById('subject-input'); 
 
 
         let isSigningIn = false;
@@ -207,7 +211,7 @@
             clearError();
         }
 
-        // 1. Stores new user's username in the separate 'users' collection
+        // Stores new user's username in the separate 'users' collection
         async function storeUserMetadata(uid, username) {
             await setDoc(doc(db, "users", uid), {
                 username: username,
@@ -215,10 +219,10 @@
             });
         }
 
-        // 2. Loads the list of all users for the recipient dropdown
+        // Loads the list of all users for the recipient dropdown
         async function loadUsers() {
             // Preserve the "Select Recipient" option
-            recipientSelect.innerHTML = '<option value="" disabled selected>Select Recipient</option>';
+            recipientSelect.innerHTML = '<option value="" disabled selected>Select Recipient (User Handle)</option>';
             usersMap = {};
             try {
                 const q = query(collection(db, "users"), orderBy("username"));
@@ -240,49 +244,67 @@
             }
         }
 
-        // 3. Displays a single message in the chat area
+        // Displays a single email item in the inbox list
         function displayMessage(messageData) {
-            const messageDiv = document.createElement('div');
-            messageDiv.classList.add('message-item');
+            const isSender = messageData.senderId === currentUserId;
+            const otherUserName = isSender
+                ? usersMap[messageData.receiverId] || 'Unknown Recipient'
+                : usersMap[messageData.senderId] || 'Unknown Sender';
             
-            const senderName = messageData.senderId === currentUserId 
-                ? 'You' 
-                : usersMap[messageData.senderId] || 'Unknown User';
+            const prefix = isSender ? 'To: ' : 'From: ';
             
-            const receiverName = usersMap[messageData.receiverId] || 'Unknown User';
+            const itemDiv = document.createElement('div');
+            // Apply email/inbox styling
+            itemDiv.classList.add('p-3', 'bg-gray-600', 'hover:bg-gray-500', 'border-b', 'border-gray-700', 'cursor-pointer', 'flex', 'justify-between', 'items-center', 'message-item');
+            
+            // Format timestamp for display
+            const date = messageData.timestamp ? new Date(messageData.timestamp.toDate()).toLocaleDateString() : 'Pending';
 
-            let headerText;
-            if (messageData.senderId === currentUserId) {
-                headerText = `To ${receiverName}: `;
-            } else {
-                headerText = `From ${senderName}: `;
-            }
-
-            messageDiv.innerHTML = `
-                <span class="sender-name">${headerText}</span>
-                <span class="message-text">${messageData.text}</span>
+            itemDiv.innerHTML = `
+                <div class="flex flex-col flex-1 truncate">
+                    <span class="font-bold text-lg">${messageData.subject || '(No Subject)'}</span>
+                    <span class="text-sm text-gray-300">${prefix}${otherUserName}</span>
+                </div>
+                <span class="text-xs text-gray-400 flex-none ml-4">
+                    ${date}
+                </span>
             `;
-            messageArea.appendChild(messageDiv);
-            messageArea.scrollTop = messageArea.scrollHeight;
+
+            // Click handler to view the full message body (simulated with alert)
+            itemDiv.addEventListener('click', () => {
+                const fullText = `
+Sender: ${usersMap[messageData.senderId]}
+Recipient: ${usersMap[messageData.receiverId]}
+
+Subject: ${messageData.subject || '(No Subject)'}
+Date: ${new Date(messageData.timestamp.toDate()).toLocaleString()}
+
+--- BODY ---
+${messageData.text}
+                `.trim();
+                alert(fullText);
+            });
+
+            inboxList.appendChild(itemDiv); 
         }
 
-        // 4. Clears and sets up real-time message listener
+        // Clears and sets up real-time message listener for the Inbox
         function setupMessageListener() {
-            messageArea.innerHTML = '';
+            inboxList.innerHTML = '';
             
             // Query for messages where the current user is a participant
             const messagesCollection = collection(db, "messages");
             const q = query(messagesCollection, 
                 where('participants', 'array-contains', currentUserId),
-                orderBy('timestamp', 'asc')
+                orderBy('timestamp', 'desc') // Load newest messages/emails first
             );
 
             // Real-time listener
             onSnapshot(q, (snapshot) => {
-                // Clear the whole chat area to redraw all messages (simpler)
-                messageArea.innerHTML = '';
+                inboxList.innerHTML = ''; // Clear the inbox to redraw all
+                
                 if (snapshot.empty) {
-                    messageArea.innerHTML = '<div class="text-center text-gray-400 mt-4">No messages yet. Start a conversation!</div>';
+                    inboxList.innerHTML = '<div class="text-center text-gray-400 mt-4 p-4">No messages yet. Send an email!</div>';
                 }
 
                 snapshot.forEach((doc) => {
@@ -290,7 +312,7 @@
                 });
             }, (error) => {
                 console.error("Error setting up message listener:", error);
-                messageArea.innerHTML = `<div class="text-center text-red-400 mt-4">Error loading messages.</div>`;
+                inboxList.innerHTML = `<div class="text-center text-red-400 mt-4 p-4">Error loading messages.</div>`;
             });
         }
 
@@ -339,20 +361,23 @@
             e.preventDefault();
             
             const receiverId = recipientSelect.value;
+            const subject = subjectInput.value.trim(); // 👈 NEW: Get subject
             const text = messageInput.value.trim();
 
-            if (!receiverId || !text) return;
+            if (!receiverId || !subject || !text) return; // 👈 Check for all fields
 
             try {
                 await addDoc(collection(db, "messages"), {
                     senderId: currentUserId,
                     receiverId: receiverId,
+                    subject: subject, // 👈 Store subject
                     text: text,
                     timestamp: new Date(),
-                    participants: [currentUserId, receiverId], // Used for querying
+                    participants: [currentUserId, receiverId],
                 });
                 messageInput.value = '';
-                // The onSnapshot listener handles displaying the new message
+                subjectInput.value = ''; // 👈 Clear subject input
+                // recipientSelect.value = ""; // Optionally reset recipient
             } catch (error) {
                 console.error("Error sending message:", error);
                 alert("Failed to send message: " + error.message);
@@ -366,6 +391,8 @@
             if (user) {
                 // User is signed in
                 currentUserId = user.uid;
+                // Since we stored the username in the separate 'users' collection at signup, 
+                // we retrieve it from the auth object here.
                 currentUserName = user.displayName || 'Guest';
 
                 currentUsernameDisplay.textContent = `Logged in as: ${currentUserName}`;
